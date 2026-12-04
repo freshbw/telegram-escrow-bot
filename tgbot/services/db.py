@@ -7,7 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from sqlalchemy.sql import ColumnElement
 
 from tgbot.data.config import CryptoPayNetwork
-from tgbot.data.models import Base, CryptoPayEnvironment, Deal, Feedback, Invoice, Payment, User
+from tgbot.data.models import (
+    Base,
+    CryptoPayEnvironment,
+    Deal,
+    Feedback,
+    Invoice,
+    Payment,
+    Payout,
+    User,
+)
 
 PAGE_SIZE = 20
 
@@ -105,6 +114,9 @@ class DB:
 
     async def get_deal(self, **filters):
         return await self._one(select(Deal).filter_by(**filters).order_by(Deal.deal_id))
+
+    async def get_payout(self, deal_id: str):
+        return await self._one(select(Payout).where(Payout.deal_id == deal_id))
 
     async def all_deals(self):
         return await self._many(self._deals())

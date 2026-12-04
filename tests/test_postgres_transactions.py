@@ -5,7 +5,7 @@ from dataclasses import replace
 from datetime import timedelta
 from decimal import Decimal
 from typing import TypeVar
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
@@ -22,7 +22,12 @@ from tgbot.data.migrations import require_current_schema
 from tgbot.data.models import Base, Deal, Invoice, Payment, Payout
 from tgbot.services.crypto_bot import ProviderCheck, ProviderInvoice
 from tgbot.services.db import DB
-from tgbot.services.deal_transactions import DealError, DealTransactions, utc_now
+from tgbot.services.deal_transactions import (
+    DealError,
+    DealTransactions,
+    ruling_deadline_id,
+    utc_now,
+)
 from tgbot.services.payout_worker import process_payouts
 
 SELLER, BUYER, OTHER, ADMIN = 5000000001, 5000000002, 5000000003, 5000000004
@@ -447,6 +452,47 @@ class PostgresTransactionsTest(unittest.IsolatedAsyncioTestCase):
         provider.create_check.assert_awaited_once_with(CHECK.amount, "USDT", SELLER)
         notify.assert_awaited_once()
         assert notify.await_args_list[0].args[0]["user_id"] == SELLER
+
+    async def test_admin_can_cancel_a_paid_ruling_only_before_its_payout_deadline(self):
+        await self.paid_deal()
+        await self.transactions.open_dispute("deal", BUYER, [ADMIN])
+        ruled_at = utc_now()
+        with patch("tgbot.services.deal_transactions.utc_now", return_value=ruled_at):
+            await self.transactions.resolve_dispute("deal", ADMIN, [ADMIN], "seller", DECISION)
+
+        deadline = (await self.row(Payout)).due_at
+        assert deadline == ruled_at + timedelta(minutes=5)
+        token = ruling_deadline_id(deadline)
+        before_deadline = deadline - timedelta(microseconds=1)
+        with patch("tgbot.services.deal_transactions.utc_now", return_value=before_deadline):
+            assert await self.transactions.claim_payout() is None
+            with pytest.raises(DealError, match="already resolved"):
+                await self.transactions.open_dispute("deal", BUYER, [ADMIN])
+            with pytest.raises(DealError, match="already resolved"):
+                await self.transactions.open_dispute("deal", ADMIN, [ADMIN], admin_action=True)
+            with pytest.raises(DealError, match="administrators only"):
+                await self.transactions.cancel_dispute_resolution("deal", BUYER, [ADMIN], token)
+            deal = await self.transactions.cancel_dispute_resolution("deal", ADMIN, [ADMIN], token)
+
+        assert deal["status"] == "disputed"
+        assert (await self.row(Payout)).status == "paused"
+        with patch("tgbot.services.deal_transactions.utc_now", return_value=deadline):
+            assert await self.transactions.claim_payout() is None
+            new_ruling = await self.transactions.resolve_dispute(
+                "deal", ADMIN, [ADMIN], "buyer", DECISION
+            )
+            with pytest.raises(DealError, match="no longer be cancelled"):
+                await self.transactions.cancel_dispute_resolution("deal", ADMIN, [ADMIN], token)
+
+        new_deadline = new_ruling["payout_due_at"]
+        with patch("tgbot.services.deal_transactions.utc_now", return_value=new_deadline):
+            with pytest.raises(DealError, match="window has ended"):
+                await self.transactions.cancel_dispute_resolution(
+                    "deal", ADMIN, [ADMIN], ruling_deadline_id(new_deadline)
+                )
+            payout_work = await self.transactions.claim_payout()
+        assert payout_work is not None
+        assert payout_work["user_id"] == BUYER
 
     async def test_concurrent_workers_issue_one_check_and_retry_delivery(self):
         await self.due_payout()

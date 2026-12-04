@@ -1,6 +1,9 @@
+from datetime import datetime
+
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from tgbot.data.loader import db
+from tgbot.services.deal_transactions import ruling_deadline_id, utc_now
 from tgbot.utils.utils_functions import get_admins
 
 
@@ -46,10 +49,18 @@ async def target_deal_kb(deal_id, user_role):
     return keyboard
 
 
+def cancel_ruling_button(deal_id: str, deadline: datetime) -> InlineKeyboardButton:
+    return InlineKeyboardButton(
+        "↩ Cancel decision", callback_data=f"cancel_ruling:{deal_id}:{ruling_deadline_id(deadline)}"
+    )
+
+
 async def open_deal_kb(deal_id, user_id):
     keyboard = InlineKeyboardMarkup()
 
     deal = await db.get_deal(deal_id=deal_id)
+    payout = await db.get_payout(deal_id) if deal["status"] == "unpaid" else None
+    ruled_payout = payout if payout and payout["dispute_winner"] is not None else None
 
     if user_id in get_admins():
         keyboard.add(
@@ -63,23 +74,23 @@ async def open_deal_kb(deal_id, user_id):
                 InlineKeyboardButton("📎 Attachments", callback_data=f"attachments:{deal_id}")
             )
         elif deal["status"] in ("claimed", "active", "completed", "unpaid"):
-            keyboard.add(
-                InlineKeyboardButton("❄ Place on hold", callback_data=f"admin_judge:{deal_id}")
-            )
+            if ruled_payout is None:
+                keyboard.add(
+                    InlineKeyboardButton("❄ Place on hold", callback_data=f"admin_judge:{deal_id}")
+                )
+            elif ruled_payout["status"] == "pending" and utc_now() < ruled_payout["due_at"]:
+                keyboard.add(cancel_ruling_button(deal_id, ruled_payout["due_at"]))
             keyboard.add(
                 InlineKeyboardButton("📎 Attachments", callback_data=f"attachments:{deal_id}")
             )
         keyboard.add(InlineKeyboardButton("🔙 Back", callback_data="back_to_start_menu"))
     else:
         if user_id == deal["seller_id"]:
-            if (
-                deal["status"] == "completed"
-                or deal["status"] == "unpaid"
-                or deal["status"] == "claimed"
-            ):
-                keyboard.add(
-                    InlineKeyboardButton("⚖ Open a dispute", callback_data=f"judge:{deal_id}")
-                )
+            if deal["status"] in ("completed", "unpaid", "claimed"):
+                if ruled_payout is None:
+                    keyboard.add(
+                        InlineKeyboardButton("⚖ Open a dispute", callback_data=f"judge:{deal_id}")
+                    )
                 keyboard.add(InlineKeyboardButton("🔙 Back", callback_data="back_to_start_menu"))
             elif deal["status"] == "closed" or deal["status"] == "disputed":
                 keyboard.add(InlineKeyboardButton("🔙 Back", callback_data="back_to_start_menu"))
@@ -125,9 +136,10 @@ async def open_deal_kb(deal_id, user_id):
                 keyboard.add(InlineKeyboardButton("🔙 Back", callback_data="back_to_start_menu"))
         if user_id == deal["client_id"]:
             if deal["status"] == "unpaid":
-                keyboard.add(
-                    InlineKeyboardButton("⚖ Open a dispute", callback_data=f"judge:{deal_id}")
-                )
+                if ruled_payout is None:
+                    keyboard.add(
+                        InlineKeyboardButton("⚖ Open a dispute", callback_data=f"judge:{deal_id}")
+                    )
                 keyboard.add(
                     InlineKeyboardButton("📎 Attachments", callback_data=f"attachments:{deal_id}")
                 )

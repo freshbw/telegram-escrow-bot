@@ -6,8 +6,8 @@ from aiogram.utils.parts import MAX_MESSAGE_LENGTH, safe_split_text
 
 from tgbot.data.loader import bot, dp, transactions
 from tgbot.keyboards.admin import confrim_judge, confrim_judge_no_refill_kb
-from tgbot.keyboards.deals import back_to_deal
-from tgbot.services.deal_transactions import DealError
+from tgbot.keyboards.deals import back_to_deal, cancel_ruling_button
+from tgbot.services.deal_transactions import DISPUTE_PAYOUT_DELAY_MINUTES, DealError
 from tgbot.states.user_states import Admin
 from tgbot.utils.utils_functions import get_admins, send_admins
 
@@ -77,14 +77,47 @@ async def confirm_judge(call: CallbackQuery, state: FSMContext):
         return await call.answer(str(error), show_alert=True)
     await state.finish()
     await call.answer("Dispute resolved.")
+    keyboard = await back_to_deal(deal_id)
+    keyboard.add(cancel_ruling_button(deal_id, deal["payout_due_at"]))
+    await call.message.edit_text(
+        "Dispute resolved. "
+        f"You can cancel this decision within {DISPUTE_PAYOUT_DELAY_MINUTES} minutes.",
+        reply_markup=keyboard,
+    )
     for recipient in (deal["seller_id"], deal["client_id"]):
         await bot.send_message(
             recipient,
             f"🧊 Dispute resolved for deal #<code>{deal_id}</code>.\n"
             f"Decision: {escape(decision.strip())}\n"
-            f"The {winner} is scheduled to receive the payout in 30 minutes.",
+            f"The bot will send the payout check to the {winner} "
+            f"after the {DISPUTE_PAYOUT_DELAY_MINUTES}-minute cancellation window.",
             reply_markup=await back_to_deal(deal_id),
         )
+
+
+@dp.callback_query_handler(text_startswith="cancel_ruling:", state="*")
+async def cancel_ruling(call: CallbackQuery):
+    try:
+        _, deal_id, deadline = call.data.split(":")
+        deadline_id = int(deadline)
+    except ValueError:
+        return await call.answer("Invalid dispute decision.", show_alert=True)
+    try:
+        deal = await transactions.cancel_dispute_resolution(
+            deal_id, call.from_user.id, get_admins(), deadline_id
+        )
+    except DealError as error:
+        return await call.answer(str(error), show_alert=True)
+    await call.answer("Decision cancelled.")
+    text = (
+        f"An administrator cancelled the decision for deal #<code>{escape(deal_id)}</code>. "
+        "The dispute is open again and the payout is paused."
+    )
+    keyboard = await back_to_deal(deal_id)
+    await call.message.edit_text(text, reply_markup=keyboard)
+    for recipient in (deal["seller_id"], deal["client_id"]):
+        if recipient is not None and recipient != call.from_user.id:
+            await bot.send_message(recipient, text, reply_markup=keyboard)
 
 
 @dp.callback_query_handler(text_startswith="admin_judge:", state="*")

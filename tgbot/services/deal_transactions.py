@@ -13,6 +13,7 @@ from tgbot.services.crypto_bot import ProviderCheck, ProviderInvoice
 from tgbot.services.db import deal_participant, record
 
 PAYOUT_DELAY = timedelta(minutes=30)
+DISPUTE_PAYOUT_DELAY_MINUTES = 5
 PROCESSING_TIMEOUT = timedelta(minutes=5)
 NOTIFICATION_LEASE = timedelta(minutes=1)
 RECONCILIATION_RETRY = timedelta(minutes=5)
@@ -24,6 +25,11 @@ Attachments = dict[str, list[str]]
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def ruling_deadline_id(deadline: datetime) -> int:
+    # Bind the button to this ruling's exact deadline, including subseconds.
+    return (deadline - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
 
 
 def total_due(price: Decimal | float | str, commission: Decimal | float) -> Decimal:
@@ -346,7 +352,14 @@ class DealTransactions:
             deal.status = "completed"
             return record(deal)
 
-    async def _schedule(self, session: AsyncSession, deal: Deal, recipient_id: int) -> Payout:
+    async def _schedule(
+        self,
+        session: AsyncSession,
+        deal: Deal,
+        recipient_id: int,
+        *,
+        delay: timedelta = PAYOUT_DELAY,
+    ) -> Payout:
         payment = await session.scalar(select(Payment).where(Payment.deal_id == deal.deal_id))
         if payment is None:
             raise DealError("No payment has been recorded for this deal.")
@@ -357,7 +370,7 @@ class DealTransactions:
         elif payout.status != "paused":
             raise DealError("A payout has already been scheduled or processed.")
         payout.user_id = recipient_id
-        payout.due_at = utc_now() + PAYOUT_DELAY
+        payout.due_at = utc_now() + delay
         payout.status = "pending"
         deal.status = "unpaid"
         return payout
@@ -384,6 +397,8 @@ class DealTransactions:
                 raise DealError("A dispute cannot be opened in the current deal state.")
             payout = await session.get(Payout, deal_id, with_for_update=True)
             if payout is not None:
+                if payout.dispute_winner is not None:
+                    raise DealError("An administrator has already resolved this dispute.")
                 if payout.status != "pending":
                     raise DealError("Payout processing has already started.")
                 payout.status = "paused"
@@ -419,9 +434,32 @@ class DealTransactions:
             recipient_id = deal.client_id if winner == "buyer" else self._seller_id(deal)
             if recipient_id is None:
                 raise DealError("This deal has no buyer.")
-            payout = await self._schedule(session, deal, recipient_id)
+            payout = await self._schedule(
+                session, deal, recipient_id, delay=timedelta(minutes=DISPUTE_PAYOUT_DELAY_MINUTES)
+            )
             payout.dispute_winner = winner
             payout.dispute_decision = decision.strip()
+            return {**record(deal), "payout_due_at": payout.due_at}
+
+    async def cancel_dispute_resolution(
+        self, deal_id: str, admin_id: int, admin_ids: Collection[int], deadline_id: int
+    ) -> dict[str, Any]:
+        self._admin(admin_id, admin_ids)
+        async with self.sessions.begin() as session:
+            deal = await self._deal(session, deal_id)
+            payout = await session.get(Payout, deal_id, with_for_update=True)
+            if (
+                deal.status != "unpaid"
+                or payout is None
+                or payout.status != "pending"
+                or payout.dispute_winner is None
+                or ruling_deadline_id(payout.due_at) != deadline_id
+            ):
+                raise DealError("This dispute decision can no longer be cancelled.")
+            if utc_now() >= payout.due_at:
+                raise DealError("The cancellation window has ended.")
+            payout.status = "paused"
+            deal.status = "disputed"
             return record(deal)
 
     async def resolve_unpaid_dispute(
@@ -479,7 +517,7 @@ class DealTransactions:
             if deal is None:
                 return None
             payout = await session.get(Payout, deal.deal_id, with_for_update=True)
-            if payout is None:
+            if payout is None or payout.status != "pending" or payout.due_at > utc_now():
                 return None
             payout.started_at = utc_now()
             payout.status = "processing"

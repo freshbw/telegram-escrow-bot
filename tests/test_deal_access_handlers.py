@@ -24,6 +24,7 @@ def callback(data: str) -> SimpleNamespace:
             answer_document=AsyncMock(),
             answer_video=AsyncMock(),
             delete=AsyncMock(),
+            edit_text=AsyncMock(),
         ),
     )
 
@@ -219,12 +220,13 @@ def test_dispute_button_preserves_the_deal_id_and_the_selected_winner(
         get_data=AsyncMock(return_value={"judge_deal_id": DEAL, "judge": "Example decision"}),
         finish=AsyncMock(),
     )
-    resolve = AsyncMock(return_value={"seller_id": 1, "client_id": 2})
+    resolve = AsyncMock(
+        return_value={"seller_id": 1, "client_id": 2, "payout_due_at": datetime.now(UTC)}
+    )
     send = AsyncMock()
     monkeypatch.setattr(handlers, "transactions", SimpleNamespace(resolve_dispute=resolve))
     monkeypatch.setattr(handlers, "get_admins", lambda: (ADMIN,))
     monkeypatch.setattr(handlers, "bot", SimpleNamespace(send_message=send))
-    monkeypatch.setattr(handlers, "back_to_deal", AsyncMock(return_value=None))
 
     asyncio.run(handlers.confirm_judge(call, state))
 
