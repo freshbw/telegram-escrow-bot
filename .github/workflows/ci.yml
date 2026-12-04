@@ -1,0 +1,47 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.11.7"
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Lint, format, and type checks
+        run: |
+          uv run --locked ruff check
+          uv run --locked ruff format --check
+          uv run --locked mypy
+      - name: Prepare temporary Compose secrets
+        run: |
+          mkdir -p secrets
+          printf '%s\n' 'ci-only-postgres-password' > secrets/POSTGRES_PASSWORD
+          printf '%s\n' '123456789:ci-placeholder-token' > secrets/BOT_TOKEN
+          printf '%s\n' 'ci-placeholder-crypto-token' > secrets/CRYPTO_BOT_TOKEN
+      - name: Build the image and apply migrations twice
+        run: |
+          docker compose config --quiet
+          docker compose build migrate
+          docker compose up -d --wait db
+          docker compose run --rm migrate
+          docker compose run --rm migrate
+          docker compose run --rm migrate python -m alembic check
+          docker compose run --rm --no-deps bot python -c "import main"
+      - name: Test against PostgreSQL
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://telegram_escrow_bot:ci-only-postgres-password@127.0.0.1:55432/telegram_escrow_bot
+        run: uv run --locked pytest
+      - name: Stop Compose
+        if: always()
+        run: docker compose down --volumes

@@ -1,0 +1,16 @@
+.env
+.env.*
+secrets/
+settings.ini*
+tgbot/data/database.db*
+.git/
+.local/
+**/*.bak
+.idea/
+**/.idea/
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.venv/
+venv/
+**/__pycache__/
