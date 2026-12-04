@@ -14,6 +14,37 @@ This is an older project, republished as a portfolio snapshot. The original deve
 
 The project demonstrates asynchronous Telegram workflows, PostgreSQL transactions for payments and deal state, and reconciliation when a Crypto Pay payout has an uncertain outcome.
 
+## Testnet Demo
+
+Create a deal, accept it through a Telegram invite link, pay with test funds, or open a dispute for admin review. Usernames, IDs, and links are redacted.
+
+### Dispute resolution
+
+The buyer opens a dispute. The admin reviews it, selects the payout recipient, and the bot schedules the payout.
+
+![Opening and resolving a dispute on testnet](docs/images/04-resolve-dispute.gif)
+
+<details>
+<summary>1. Create a deal</summary>
+
+![The seller sets the deal terms and creates an invite](docs/images/01-create-deal.gif)
+
+</details>
+
+<details>
+<summary>2. Accept an invite</summary>
+
+![The buyer opens the invite and accepts the deal](docs/images/02-accept-invite.gif)
+
+</details>
+
+<details>
+<summary>3. Confirm a testnet payment</summary>
+
+![The buyer selects the currency and confirms a Crypto Pay payment](docs/images/03-testnet-payment.gif)
+
+</details>
+
 ## Stack
 
 - **Bot** — Python 3.11, aiogram 2, APScheduler, uv
@@ -126,7 +157,7 @@ The bot binds each database to its Crypto Pay network. The migration assigns dat
 ## Deal Flow
 
 1. The buyer confirms the payment. The bot checks the stored invoice and records the receipt and deal activation in one transaction.
-2. After completion or a dispute ruling, the bot schedules the payout for the recorded recipient. The worker saves the exact amount before requesting a check pinned to that recipient.
+2. The bot schedules the payout 30 minutes after the buyer confirms completion. After an administrator resolves a paid dispute, the payout is due in five minutes. An administrator can cancel the ruling during that window, which reopens the dispute and pauses the payout. The worker saves the exact amount before requesting a check pinned to the recorded recipient.
 3. Once the check is issued, the bot closes the deal and notifies both participants. Delivery is retried separately for each participant. The recipient activates the check to claim the funds. The buyer can leave one review for the seller after the deal closes.
 
 For a payout in `needs_review`, verify the outcome and recipient in Crypto Pay before issuing another check. When a check ID was saved, the scheduler uses `getChecks` to verify the check, amount, and asset. [Crypto Pay check reference](https://help.cr.bot/ru/articles/10279948-crypto-pay-api)
