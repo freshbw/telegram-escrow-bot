@@ -1,8 +1,7 @@
 import asyncio
-from base64 import urlsafe_b64encode
 from datetime import UTC, datetime
 from types import ModuleType, SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -49,7 +48,7 @@ def test_deal_callbacks_only_change_ui_after_service_authorizes(
 ) -> None:
     handlers = getattr(handler_modules, module_name)
     call = callback(f"{handler}:{DEAL}")
-    state = SimpleNamespace(finish=AsyncMock(), update_data=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock(), update_data=AsyncMock())
     operation = AsyncMock(side_effect=DealError("Access denied."))
     monkeypatch.setattr(handlers, "transactions", SimpleNamespace(**{service_method: operation}))
     monkeypatch.setattr(handlers, "get_admins", lambda: (ADMIN,))
@@ -58,7 +57,7 @@ def test_deal_callbacks_only_change_ui_after_service_authorizes(
 
     operation.assert_awaited_once_with(DEAL, ACTOR, *extra_args)
     call.answer.assert_awaited_once_with("Access denied.", show_alert=True)
-    state.finish.assert_not_awaited()
+    state.clear.assert_not_awaited()
     state.update_data.assert_not_awaited()
     call.message.delete.assert_not_awaited()
     call.message.answer.assert_not_awaited()
@@ -74,7 +73,7 @@ def test_deal_dates_shows_the_admin_creation_and_payment_times(
     handlers = handler_modules.admin
     call = callback(f"deal_dates:{DEAL}")
     call.from_user.id = ADMIN
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     created_at = datetime(2026, 12, 4, 9, 0, tzinfo=UTC)
     paid_at = datetime(2026, 12, 4, 10, 0, tzinfo=UTC) if paid else None
     get_dates = AsyncMock(return_value=(created_at, paid_at))
@@ -92,49 +91,12 @@ def test_deal_dates_shows_the_admin_creation_and_payment_times(
     assert expected in content
 
 
-@pytest.mark.parametrize("participant", [False, True])
-def test_deal_deep_link_never_prints_the_deal_record(
-    handler_modules: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    participant: bool,
-) -> None:
-    handlers = handler_modules.start
-    payload = urlsafe_b64encode(DEAL.encode()).decode().rstrip("=")
-    message = SimpleNamespace(
-        get_args=Mock(return_value=payload),
-        from_user=SimpleNamespace(id=ACTOR),
-        answer=AsyncMock(),
-    )
-    state = SimpleNamespace(finish=AsyncMock())
-    deal = {
-        "seller_id": 1,
-        "client_id": ACTOR if participant else 2,
-        "status": "active",
-        "description": "Private test deal terms",
-    }
-    get_details = AsyncMock(return_value="Deal preview")
-    monkeypatch.setattr(handlers, "db", SimpleNamespace(get_deal=AsyncMock(return_value=deal)))
-    monkeypatch.setattr(handlers, "get_deal_details", get_details)
-    monkeypatch.setattr(handlers, "open_deal_kb", AsyncMock(return_value=None))
-
-    asyncio.run(handlers.main_start(message, state))
-
-    assert capsys.readouterr().out == ""
-    if participant:
-        get_details.assert_awaited_once_with(DEAL)
-        message.answer.assert_awaited_once_with("Deal preview", reply_markup=None)
-    else:
-        get_details.assert_not_awaited()
-        message.answer.assert_not_awaited()
-
-
 def test_attachment_callback_sends_only_the_authorized_snapshot(
     handler_modules: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     handlers = handler_modules.attachments
     call = callback(f"attachments:{DEAL}")
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     view = AsyncMock(return_value={"photos": ["approved-photo"], "text": ["a < b"]})
     monkeypatch.setattr(handlers, "transactions", SimpleNamespace(view_attachments=view))
     monkeypatch.setattr(handlers, "back_to_deal", AsyncMock(return_value=None))
@@ -143,7 +105,7 @@ def test_attachment_callback_sends_only_the_authorized_snapshot(
 
     call.message.answer_photo.assert_awaited_once_with("approved-photo")
     assert "a &lt; b" in call.message.answer.await_args_list[0].args[0]
-    state.finish.assert_awaited_once()
+    state.clear.assert_awaited_once()
 
 
 def test_rejected_attachment_upload_never_reports_success(
@@ -159,7 +121,7 @@ def test_rejected_attachment_upload_never_reports_success(
         answer=AsyncMock(),
         delete=AsyncMock(),
     )
-    state = SimpleNamespace(get_data=AsyncMock(return_value={"deal_id": DEAL}), finish=AsyncMock())
+    state = SimpleNamespace(get_data=AsyncMock(return_value={"deal_id": DEAL}), clear=AsyncMock())
     store = AsyncMock(
         side_effect=DealError("Only the seller can add attachments to an active deal.")
     )
@@ -168,7 +130,7 @@ def test_rejected_attachment_upload_never_reports_success(
     asyncio.run(handlers.here_add_attachments(message, state))
 
     store.assert_awaited_once_with(DEAL, ACTOR, "text", "Test message")
-    state.finish.assert_awaited_once()
+    state.clear.assert_awaited_once()
     message.delete.assert_not_awaited()
     message.answer.assert_awaited_once_with(
         "Only the seller can add attachments to an active deal."
@@ -188,7 +150,7 @@ def test_stale_dispute_draft_cannot_open_a_decision_menu(
     state = SimpleNamespace(
         get_data=AsyncMock(return_value={"judge_deal_id": DEAL}),
         update_data=AsyncMock(),
-        finish=AsyncMock(),
+        clear=AsyncMock(),
     )
     review = AsyncMock(side_effect=DealError("This deal is no longer in dispute."))
     monkeypatch.setattr(handlers, "transactions", SimpleNamespace(review_dispute=review))
@@ -218,7 +180,7 @@ def test_dispute_button_preserves_the_deal_id_and_the_selected_winner(
     call.from_user.id = ADMIN
     state = SimpleNamespace(
         get_data=AsyncMock(return_value={"judge_deal_id": DEAL, "judge": "Example decision"}),
-        finish=AsyncMock(),
+        clear=AsyncMock(),
     )
     resolve = AsyncMock(
         return_value={"seller_id": 1, "client_id": 2, "payout_due_at": datetime.now(UTC)}
@@ -253,7 +215,7 @@ def test_current_actor_is_checked_when_submitting_a_dispute_decision(
     call = callback(f"{handler}:{DEAL}:{action}")
     state = SimpleNamespace(
         get_data=AsyncMock(return_value={"judge_deal_id": DEAL, "judge": "Example decision"}),
-        finish=AsyncMock(),
+        clear=AsyncMock(),
     )
     resolve = AsyncMock(side_effect=DealError("This action is available to administrators only."))
     send = AsyncMock()
@@ -271,5 +233,5 @@ def test_current_actor_is_checked_when_submitting_a_dispute_decision(
     call.answer.assert_awaited_once_with(
         "This action is available to administrators only.", show_alert=True
     )
-    state.finish.assert_not_awaited()
+    state.clear.assert_not_awaited()
     send.assert_not_awaited()

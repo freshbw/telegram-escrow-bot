@@ -1,7 +1,8 @@
 # - *- coding: utf- 8 - *-
 from aiogram import Bot, Dispatcher
-from aiogram.contrib.fsm_storage.memory import MemoryStorage
-from aiogram.types import ParseMode
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.fsm.storage.memory import MemoryStorage
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -10,8 +11,11 @@ from tgbot.services.db import DB
 from tgbot.services.deal_transactions import DealTransactions
 
 settings = Settings()
-bot = Bot(token=settings.bot_token.get_secret_value(), parse_mode=ParseMode.HTML)
-dp = Dispatcher(bot, storage=MemoryStorage())
+bot = Bot(
+    token=settings.bot_token.get_secret_value(),
+    default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+)
+dp = Dispatcher(storage=MemoryStorage())
 scheduler = AsyncIOScheduler()
 db = DB(
     create_async_engine(

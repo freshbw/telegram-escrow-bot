@@ -3,7 +3,7 @@ from html import escape
 from aiogram.utils import deep_linking
 
 from tgbot.data.config import DEAL_STATUS_LABELS
-from tgbot.data.loader import db, settings
+from tgbot.data.loader import bot, db, settings
 from tgbot.services.deal_transactions import total_due
 from tgbot.utils.other_functions import get_rate
 
@@ -32,7 +32,7 @@ async def get_deal_details(deal_id):
         buyer = "-"
         buyer_buys = "-"
 
-    link_to_deal = await deep_linking.get_start_link(deal_id, True)
+    link_to_deal = await deep_linking.create_start_link(bot, deal_id, encode=True)
     status = DEAL_STATUS_LABELS.get(deal["status"], "")
 
     sum_to_pay = total_due(deal["price"], settings.commission)

@@ -38,12 +38,12 @@ def test_profile_opens_without_a_telegram_photo(
         from_user=SimpleNamespace(
             id=42,
             username="alice",
-            get_mention=lambda **_: "alice",
+            mention_html=lambda **_: "alice",
             get_profile_photos=get_photos,
         ),
         message=SimpleNamespace(delete=AsyncMock()),
     )
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     monkeypatch.setattr(handlers, "db", SimpleNamespace(get_user=AsyncMock(return_value=user)))
     monkeypatch.setattr(handlers, "get_rate", AsyncMock(return_value=0))
     if module_name == "admin":

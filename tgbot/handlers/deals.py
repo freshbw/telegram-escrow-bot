@@ -1,9 +1,10 @@
 from html import escape
 
-from aiogram.dispatcher import FSMContext
-from aiogram.types import CallbackQuery
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 
-from tgbot.data.loader import bot, db, dp, settings, transactions
+from tgbot.data.loader import bot, db, settings, transactions
+from tgbot.handlers.callbacks import MessageCallback
 from tgbot.keyboards.deals import (
     accept_deal_confirm_kb,
     back_to_deal,
@@ -20,10 +21,12 @@ from tgbot.utils.utils_functions import get_admins
 
 from .deal_details import get_deal_details
 
+router = Router(name=__name__)
 
-@dp.callback_query_handler(text_startswith="accept_deal_confirm:", state="*")
-async def accept_deal_confirm(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+
+@router.callback_query(F.data.startswith("accept_deal_confirm:"))
+async def accept_deal_confirm(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     deal_id = call.data.split(":")[1]
 
@@ -33,9 +36,9 @@ async def accept_deal_confirm(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="decline_deal_confirm:", state="*")
-async def decline_deal_confirm(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("decline_deal_confirm:"))
+async def decline_deal_confirm(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     deal_id = call.data.split(":")[1]
 
@@ -45,9 +48,9 @@ async def decline_deal_confirm(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="accept_deal:", state="*")
-async def accept_deal(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("accept_deal:"))
+async def accept_deal(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
     try:
         deal = await transactions.accept(deal_id, call.from_user.id, settings.max_active_deals)
@@ -68,9 +71,9 @@ async def accept_deal(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="decline_deal:", state="*")
-async def decline_deal(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("decline_deal:"))
+async def decline_deal(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
 
     deal = await db.get_deal(deal_id=deal_id)
@@ -85,23 +88,23 @@ async def decline_deal(call: CallbackQuery, state: FSMContext):
     await call.message.answer("✅ Deal declined.", reply_markup=await back_to_user_menu_kb())
 
 
-@dp.callback_query_handler(text_startswith="delete_deal:", state="*")
-async def delete_deal(call: CallbackQuery, state: FSMContext):
+@router.callback_query(F.data.startswith("delete_deal:"))
+async def delete_deal(call: MessageCallback, state: FSMContext):
     deal_id = call.data.split(":", 1)[1]
     try:
         await transactions.delete_unclaimed(deal_id, call.from_user.id)
     except DealError as error:
         return await call.answer(str(error), show_alert=True)
-    await state.finish()
+    await state.clear()
     await call.message.delete()
     await call.message.answer(
         f"Deal #<code>{deal_id}</code> was deleted.", reply_markup=await back_to_user_menu_kb()
     )
 
 
-@dp.callback_query_handler(text_startswith="deal_completed:", state="*")
-async def deal_completed(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("deal_completed:"))
+async def deal_completed(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
     try:
         deal = await transactions.mark_complete(deal_id, call.from_user.id)
@@ -115,9 +118,9 @@ async def deal_completed(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="open_deal:", state="*")
-async def open_deal(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("open_deal:"))
+async def open_deal(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
 
     user = call.from_user
@@ -143,9 +146,9 @@ async def open_deal(call: CallbackQuery, state: FSMContext):
         await call.message.answer("❗ Deal not found.", reply_markup=await back_to_user_menu_kb())
 
 
-@dp.callback_query_handler(text_startswith="deal_done:", state="*")
-async def deal_done(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("deal_done:"))
+async def deal_done(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
 
     deal = await db.get_deal(deal_id=deal_id)
@@ -165,9 +168,9 @@ async def deal_done(call: CallbackQuery, state: FSMContext):
         )
 
 
-@dp.callback_query_handler(text_startswith="confirm_deal_done:", state="*")
-async def confirm_deal_done(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("confirm_deal_done:"))
+async def confirm_deal_done(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
     try:
         deal = await transactions.confirm_completion(deal_id, call.from_user.id)
@@ -183,9 +186,9 @@ async def confirm_deal_done(call: CallbackQuery, state: FSMContext):
     await bot.send_message(deal["seller_id"], text, reply_markup=await back_to_deal(deal_id))
 
 
-@dp.callback_query_handler(text="deals", state="*")
-async def deals(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data == "deals")
+async def deals(call: MessageCallback, state: FSMContext):
+    await state.clear()
     await call.message.delete()
     user = call.from_user
     await call.message.answer(

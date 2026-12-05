@@ -1,31 +1,37 @@
-from aiogram.dispatcher import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram import F, Router
+from aiogram.filters import CommandObject, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.types import Message
 from aiogram.utils import deep_linking
 
 from tgbot.data.config import BOT_NAME
-from tgbot.data.loader import db, dp, settings
+from tgbot.data.loader import db, settings
 from tgbot.filters.filters import IsBan
+from tgbot.handlers.callbacks import MessageCallback
 from tgbot.keyboards.deals import open_deal_kb, open_deal_unclaimed_kb
 from tgbot.keyboards.navigation import back_to_user_menu_kb, user_menu
 from tgbot.utils.utils_functions import get_admins
 
 from .deal_details import get_deal_details
 
+router = Router(name=__name__)
 
-@dp.callback_query_handler(IsBan(), state="*")
-async def is_ban(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+
+@router.callback_query(IsBan())
+async def is_ban(call: MessageCallback, state: FSMContext):
+    await state.clear()
     await call.answer("You are blocked from using this bot.")
 
 
-@dp.message_handler(commands=["start"], state="*")
-async def main_start(message: Message, state: FSMContext):
-    await state.finish()
-
+@router.message(CommandStart(), F.text)
+async def main_start(message: Message, state: FSMContext, command: CommandObject):
     user = message.from_user
+    if user is None:
+        return
+    await state.clear()
 
     try:
-        deal_id = deep_linking.decode_payload(message.get_args() or "")
+        deal_id = deep_linking.decode_payload(command.args or "")
     except ValueError:
         deal_id = ""
     if deal_id:
@@ -60,9 +66,9 @@ async def main_start(message: Message, state: FSMContext):
             )
 
 
-@dp.callback_query_handler(text="back_to_start_menu", state="*")
-async def back_to_start_menu(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data == "back_to_start_menu")
+async def back_to_start_menu(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     await call.message.delete()
     if settings.start_photo == "-":
@@ -78,9 +84,9 @@ async def back_to_start_menu(call: CallbackQuery, state: FSMContext):
         )
 
 
-@dp.callback_query_handler(text="support", state="*")
-async def support(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data == "support")
+async def support(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     await call.message.delete()
     await call.message.answer(settings.support_message, reply_markup=await back_to_user_menu_kb())

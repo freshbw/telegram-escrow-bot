@@ -1,10 +1,11 @@
 from html import escape
 
-from aiogram.dispatcher import FSMContext
-from aiogram.types import CallbackQuery
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 
 from tgbot.data.config import BOT_NAME
-from tgbot.data.loader import bot, db, dp, transactions
+from tgbot.data.loader import bot, db, transactions
+from tgbot.handlers.callbacks import MessageCallback
 from tgbot.keyboards.admin import (
     admin_deals_kb,
     admin_menu_kb,
@@ -22,9 +23,11 @@ from tgbot.utils.utils_functions import get_admins
 
 from .profiles import profile_photo
 
+router = Router(name=__name__)
 
-@dp.callback_query_handler(text_startswith="deal_dates:", state="*")
-async def deal_dates(call: CallbackQuery, state: FSMContext):
+
+@router.callback_query(F.data.startswith("deal_dates:"))
+async def deal_dates(call: MessageCallback, state: FSMContext):
     deal_id = call.data.split(":", 1)[1]
     if not deal_id or ":" in deal_id:
         return await call.answer("Invalid deal ID.", show_alert=True)
@@ -37,7 +40,7 @@ async def deal_dates(call: CallbackQuery, state: FSMContext):
         return await call.answer(str(error), show_alert=True)
 
     paid_label = f"{paid_at:%Y-%m-%d %H:%M UTC}" if paid_at is not None else "No payment recorded"
-    await state.finish()
+    await state.clear()
     await call.message.delete()
     await call.message.answer(
         f"<b>🧊 Deal #</b><code>{escape(deal_id)}</code>\n\n"
@@ -47,9 +50,9 @@ async def deal_dates(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text="admin_menu", state="*")
-async def admin_menu(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data == "admin_menu")
+async def admin_menu(call: MessageCallback, state: FSMContext):
+    await state.clear()
     await call.message.delete()
     if call.from_user.id not in get_admins():
         await call.message.answer(
@@ -63,9 +66,9 @@ async def admin_menu(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text="admin_stats", state="*")
-async def admin_stats(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data == "admin_stats")
+async def admin_stats(call: MessageCallback, state: FSMContext):
+    await state.clear()
     await call.message.delete()
     if call.from_user.id not in get_admins():
         await call.message.answer(
@@ -105,9 +108,9 @@ async def admin_stats(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="admin_users:", state="*")
-async def admin_users(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("admin_users:"))
+async def admin_users(call: MessageCallback, state: FSMContext):
+    await state.clear()
     await call.message.delete()
 
     if call.from_user.id not in get_admins():
@@ -124,9 +127,9 @@ async def admin_users(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="admin_deals:", state="*")
-async def admin_deals(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("admin_deals:"))
+async def admin_deals(call: MessageCallback, state: FSMContext):
+    await state.clear()
     await call.message.delete()
 
     if call.from_user.id not in get_admins():
@@ -143,9 +146,9 @@ async def admin_deals(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="judge_deals:", state="*")
-async def admin_disputes(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("judge_deals:"))
+async def admin_disputes(call: MessageCallback, state: FSMContext):
+    await state.clear()
     await call.message.delete()
 
     if call.from_user.id not in get_admins():
@@ -162,9 +165,9 @@ async def admin_disputes(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="admin_user:", state="*")
-async def admin_user(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("admin_user:"))
+async def admin_user(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     if call.from_user.id not in get_admins():
         await call.message.answer(
@@ -207,9 +210,9 @@ async def admin_user(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="ban:", state="*")
-async def ban(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("ban:"))
+async def ban(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     if call.from_user.id not in get_admins():
         await call.message.answer(
@@ -226,9 +229,9 @@ async def ban(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="unban:", state="*")
-async def unban(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("unban:"))
+async def unban(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     if call.from_user.id not in get_admins():
         await call.message.answer(
@@ -245,9 +248,9 @@ async def unban(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="user_deals:", state="*")
-async def user_deals(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("user_deals:"))
+async def user_deals(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     if call.from_user.id not in get_admins():
         await call.message.answer(
@@ -268,9 +271,9 @@ async def user_deals(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="judged_deals:", state="*")
-async def judge_deals(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("judged_deals:"))
+async def judge_deals(call: MessageCallback, state: FSMContext):
+    await state.clear()
 
     if call.from_user.id not in get_admins():
         await call.message.answer(

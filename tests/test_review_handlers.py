@@ -35,7 +35,7 @@ def test_profile_button_opens_reviews(handler_modules: ModuleType, monkeypatch: 
         if "View reviews" in button.text
     )
     call = review_callback(button.callback_data)
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     get_reviews = review_db(
         monkeypatch, handlers, [{"text": "Fast & <friendly>", "rate": Decimal("4.5")}]
     )
@@ -58,7 +58,7 @@ def test_profile_without_reviews_shows_empty_state(
 ):
     handlers = handler_modules.reviews
     call = review_callback("open_feedback:42")
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     review_db(monkeypatch, handlers, [])
 
     asyncio.run(handlers.open_feedback(call, state))
@@ -72,7 +72,7 @@ def test_long_review_is_readable_across_pages(
     handlers = handler_modules.reviews
     text = "А" * 2100 + "Б" * 2100
     first_page = review_callback("open_feedback:42")
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     review_db(monkeypatch, handlers, [{"text": text, "rate": Decimal("5")}])
 
     asyncio.run(handlers.open_feedback(first_page, state))
@@ -96,7 +96,7 @@ def test_invalid_review_page_keeps_current_message(
 ):
     handlers = handler_modules.reviews
     call = review_callback("open_feedback:42:99")
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     review_db(monkeypatch, handlers, [{"text": "Good", "rate": Decimal("5")}])
 
     asyncio.run(handlers.open_feedback(call, state))

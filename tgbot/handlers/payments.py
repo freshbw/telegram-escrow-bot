@@ -3,11 +3,12 @@ from html import escape
 from secrets import token_urlsafe
 
 import aiohttp
-from aiogram.dispatcher import FSMContext
-from aiogram.types import CallbackQuery
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.utils import deep_linking
 
-from tgbot.data.loader import bot, db, dp, settings, transactions
+from tgbot.data.loader import bot, db, settings, transactions
+from tgbot.handlers.callbacks import MessageCallback
 from tgbot.keyboards.deals import back_to_deal
 from tgbot.keyboards.navigation import back_to_user_menu_kb
 from tgbot.keyboards.payments import deal_payment_kb, fetch_pay_link_kb, payment_kb
@@ -21,12 +22,15 @@ crypto = CryptoBot(
 )
 
 
-@dp.callback_query_handler(text_startswith="check_refill:", state="*")
-async def check_refill(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+router = Router(name=__name__)
+
+
+@router.callback_query(F.data.startswith("check_refill:"))
+async def check_refill(call: MessageCallback, state: FSMContext):
+    await state.clear()
     try:
-        _, invoice_id, deal_id = call.data.split(":")
-        invoice_id = int(invoice_id)
+        _, raw_invoice_id, deal_id = call.data.split(":")
+        invoice_id = int(raw_invoice_id)
     except ValueError:
         return await call.answer("Invalid invoice.", show_alert=True)
     if not deal_id or not 0 < invoice_id <= MAX_INVOICE_ID:
@@ -62,16 +66,16 @@ async def check_refill(call: CallbackQuery, state: FSMContext):
         f"<b>🌟 Payment recorded for deal #<code>{deal_id}</code></b>",
         reply_markup=await back_to_deal(deal_id),
     )
-    link = await deep_linking.get_start_link(deal_id, True)
+    link = await deep_linking.create_start_link(bot, deal_id, encode=True)
     await bot.send_message(
-        text=f"{call.from_user.get_mention(as_html=True)} confirmed payment for deal <code>#{deal_id}</code> | {link}",
+        text=f"{call.from_user.mention_html()} confirmed payment for deal <code>#{deal_id}</code> | {link}",
         chat_id=payment.seller_id,
     )
 
 
-@dp.callback_query_handler(text_startswith="pay_for_deal:", state="*")
-async def pay_for_deal(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("pay_for_deal:"))
+async def pay_for_deal(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
 
     deal = await db.get_deal(deal_id=deal_id)
@@ -93,9 +97,9 @@ async def pay_for_deal(call: CallbackQuery, state: FSMContext):
         )
 
 
-@dp.callback_query_handler(text_startswith="deal_payment:", state="*")
-async def deal_payment(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("deal_payment:"))
+async def deal_payment(call: MessageCallback, state: FSMContext):
+    await state.clear()
     _, deal_id, asset = call.data.split(":")
     if asset not in {"USDT", "BTC", "USDC", "ETH", "TON"}:
         return await call.answer("Unsupported payment asset.", show_alert=True)
@@ -140,9 +144,9 @@ async def deal_payment(call: CallbackQuery, state: FSMContext):
     )
 
 
-@dp.callback_query_handler(text_startswith="fetch_pay_link:", state="*")
-async def fetch_pay_link(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("fetch_pay_link:"))
+async def fetch_pay_link(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
     deal = await db.get_deal(deal_id=deal_id)
     if deal is None or deal["client_id"] != call.from_user.id or deal["status"] != "claimed":
@@ -165,9 +169,9 @@ async def fetch_pay_link(call: CallbackQuery, state: FSMContext):
         )
 
 
-@dp.callback_query_handler(text_startswith="new_pay_link:", state="*")
-async def new_pay_link(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("new_pay_link:"))
+async def new_pay_link(call: MessageCallback, state: FSMContext):
+    await state.clear()
     deal_id = call.data.split(":")[1]
     try:
         invoice_id = await transactions.begin_invoice_cancellation(deal_id, call.from_user.id)

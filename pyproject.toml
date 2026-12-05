@@ -5,23 +5,23 @@ description = "Telegram escrow demo with Crypto Pay testnet"
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    "aiogram==2.23.1",
-    "aiohttp==3.8.6",
-    "alembic==1.18.5",
-    "apscheduler==3.10.4",
-    "asyncpg==0.31.0",
+    "aiogram==3.34.0",
+    "aiohttp==3.14.5",
+    "alembic==1.20.1",
+    "apscheduler==3.11.3",
+    "asyncpg==0.32.0",
     "colorama==0.4.6",
-    "pydantic==2.7.4",
-    "pydantic-settings==2.8.1",
-    "sqlalchemy[asyncio]==2.0.51",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
+    "sqlalchemy[asyncio]==2.1.9",
 ]
 
 [dependency-groups]
 dev = [
-    "mypy==1.20.2",
-    "pytest==9.0.3",
+    "mypy==2.4.1",
+    "pytest==9.2.0",
     "pytest-cov==7.1.0",
-    "ruff==0.15.21",
+    "ruff==0.17.6",
 ]
 
 [tool.uv]

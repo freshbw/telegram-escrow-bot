@@ -16,7 +16,7 @@ INVOICE = 7_000_000_001
 def payment_callback(data: str = f"check_refill:{INVOICE}:demo") -> SimpleNamespace:
     return SimpleNamespace(
         data=data,
-        from_user=SimpleNamespace(id=BUYER, get_mention=Mock(return_value="Test buyer")),
+        from_user=SimpleNamespace(id=BUYER, mention_html=Mock(return_value="Test buyer")),
         answer=AsyncMock(),
         message=SimpleNamespace(answer=AsyncMock(), delete=AsyncMock()),
     )
@@ -48,7 +48,7 @@ def test_callback_skips_provider_for_invalid_or_recorded_invoice(
         recorded_payment=AsyncMock(return_value=recorded), confirm_payment=AsyncMock()
     )
     provider = SimpleNamespace(get_invoice=AsyncMock())
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     monkeypatch.setattr(handlers, "transactions", transactions)
     monkeypatch.setattr(handlers, "crypto", provider)
 
@@ -69,7 +69,7 @@ def test_non_buyer_cannot_trigger_a_provider_lookup(
 ) -> None:
     handlers = handler_modules.payments
     call = payment_callback()
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     recorded = AsyncMock(side_effect=DealError("Only the buyer can manage this payment."))
     provider = AsyncMock()
     monkeypatch.setattr(handlers, "transactions", SimpleNamespace(recorded_payment=recorded))
@@ -86,7 +86,7 @@ def test_invoice_creation_saves_the_buyer_and_payload_before_sending_the_link(
 ) -> None:
     handlers = handler_modules.payments
     call = payment_callback("deal_payment:demo:USDT")
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     invoice = ProviderInvoice(
         INVOICE, "USDT", Decimal("10.26"), "active", "https://example.test/invoice", "provider-key"
     )
@@ -131,7 +131,7 @@ def test_provider_timeout_leaves_payment_unconfirmed(
 ) -> None:
     handlers = handler_modules.payments
     call = payment_callback()
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     transactions = SimpleNamespace(
         recorded_payment=AsyncMock(return_value=None), confirm_payment=AsyncMock()
     )
@@ -153,7 +153,7 @@ def test_confirmed_payment_notifies_the_seller(
 ) -> None:
     handlers = handler_modules.payments
     call = payment_callback()
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     invoice = ProviderInvoice(INVOICE, "USDT", Decimal("19.95"), "paid", "")
     confirm = AsyncMock(return_value=PaymentResult(SELLER, False))
     send = AsyncMock()
@@ -168,7 +168,9 @@ def test_confirmed_payment_notifies_the_seller(
     monkeypatch.setattr(handlers, "bot", SimpleNamespace(send_message=send))
     monkeypatch.setattr(handlers, "back_to_deal", AsyncMock(return_value=None))
     monkeypatch.setattr(
-        handlers.deep_linking, "get_start_link", AsyncMock(return_value="https://example.test/deal")
+        handlers.deep_linking,
+        "create_start_link",
+        AsyncMock(return_value="https://example.test/deal"),
     )
 
     asyncio.run(handlers.check_refill(call, state))
@@ -186,7 +188,7 @@ def test_rejected_completion_keeps_message_and_does_not_notify_seller(
 ) -> None:
     handlers = handler_modules.deals
     call = payment_callback("confirm_deal_done:demo")
-    state = SimpleNamespace(finish=AsyncMock())
+    state = SimpleNamespace(clear=AsyncMock())
     complete = AsyncMock(side_effect=DealError("This deal is not awaiting completion."))
     send = AsyncMock()
     monkeypatch.setattr(handlers, "transactions", SimpleNamespace(confirm_completion=complete))

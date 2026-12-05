@@ -2,25 +2,47 @@ import logging
 from pathlib import Path
 from traceback import extract_tb
 
-from aiogram.types import Update
-from aiogram.utils.exceptions import (
-    CantParseEntities,
+from aiogram import Bot
+from aiogram.client.session.middlewares.base import NextRequestMiddlewareType
+from aiogram.exceptions import (
+    ClientDecodeError,
     TelegramAPIError,
-    TerminatedByOtherGetUpdates,
-    UserDeactivated,
+    TelegramBadRequest,
+    TelegramConflictError,
+    TelegramForbiddenError,
 )
-
-from tgbot.data.loader import dp
+from aiogram.methods import DeleteWebhook, GetMe, GetUpdates, Response, TelegramMethod
+from aiogram.methods.base import TelegramType
+from aiogram.types import ErrorEvent, InaccessibleMessage
 
 logger = logging.getLogger(__name__)
 
 
-@dp.errors_handler()
-async def errors_handler(update: Update, exception: Exception) -> bool:
-    if isinstance(exception, UserDeactivated):
+async def sanitize_polling_error(
+    make_request: NextRequestMiddlewareType[TelegramType],
+    bot: Bot,
+    method: TelegramMethod[TelegramType],
+) -> Response[TelegramType]:
+    try:
+        return await make_request(bot, method)
+    except (ClientDecodeError, TelegramAPIError) as error:
+        if not isinstance(method, (DeleteWebhook, GetMe, GetUpdates)):
+            raise
+        # aiogram logs polling failures and can include the raw response body.
+        raise RuntimeError(
+            f"Telegram {method.__api_method__} failed ({type(error).__name__})."
+        ) from None
+
+
+async def errors_handler(event: ErrorEvent) -> bool:
+    update, exception = event.update, event.exception
+    if (
+        isinstance(exception, TelegramForbiddenError)
+        and "user is deactivated" in exception.message.lower()
+    ):
         return True
 
-    if isinstance(exception, TerminatedByOtherGetUpdates):
+    if isinstance(exception, TelegramConflictError):
         logger.error("Another polling instance is already running.")
         return True
 
@@ -32,10 +54,15 @@ async def errors_handler(update: Update, exception: Exception) -> bool:
         level, "Update %s failed (%s) at %s.", update.update_id, type(exception).__name__, location
     )
 
-    if isinstance(exception, CantParseEntities):
+    if (
+        isinstance(exception, TelegramBadRequest)
+        and "can't parse entities" in exception.message.lower()
+    ):
         message = update.message
         if message is None and update.callback_query is not None:
-            message = update.callback_query.message
+            callback_message = update.callback_query.message
+            if not isinstance(callback_message, InaccessibleMessage):
+                message = callback_message
         if message is not None:
             try:
                 await message.answer(
@@ -48,5 +75,4 @@ async def errors_handler(update: Update, exception: Exception) -> bool:
                     type(reply_error).__name__,
                 )
 
-    # A handled error is not re-raised and logged with its raw message by aiogram.
     return True

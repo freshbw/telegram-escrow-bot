@@ -126,7 +126,7 @@ class DealTransactions:
                 .outerjoin(Payment, Payment.deal_id == Deal.deal_id)
                 .where(Deal.deal_id == deal_id)
             )
-            dates = result.tuples().one_or_none()
+            dates = result.one_or_none()
             if dates is None:
                 raise DealError("Deal not found.")
             created_at, paid_at = dates

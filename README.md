@@ -47,7 +47,7 @@ The buyer opens a dispute. The admin reviews it, selects the payout recipient, a
 
 ## Stack
 
-- **Bot** — Python 3.11, aiogram 2, APScheduler, uv
+- **Bot** — Python 3.11, aiogram 3, APScheduler, uv
 - **Database** — PostgreSQL 17 in Compose, async SQLAlchemy, asyncpg, Alembic
 - **Payments** — Crypto Pay invoices and payout checks
 - **Configuration** — pydantic-settings, environment variables, Docker Compose secrets

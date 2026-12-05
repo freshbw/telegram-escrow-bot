@@ -1,19 +1,24 @@
-from tgbot.data.loader import dp
+from tgbot.data.loader import bot, dp
+from tgbot.middlewares import setup_middlewares
 
-# Register /start and the ban check before any state-specific handlers.
-from . import errors as errors
+from . import admin, attachments, deal_creation, deals, disputes, errors, payments, profiles
+from . import reviews as reviews
 from . import start as start
 
-# isort: split
-
-# Import the remaining modules to register their handlers on the shared dispatcher.
-from . import admin as admin
-from . import attachments as attachments
-from . import deal_creation as deal_creation
-from . import deals as deals
-from . import disputes as disputes
-from . import payments as payments
-from . import profiles as profiles
-from . import reviews as reviews
+# Match the order of the v2 dispatcher, with /start and banned callbacks first.
+dp.include_routers(
+    start.router,
+    profiles.router,
+    admin.router,
+    attachments.router,
+    deal_creation.router,
+    deals.router,
+    disputes.router,
+    payments.router,
+    reviews.router,
+)
+dp.errors.register(errors.errors_handler)
+bot.session.middleware(errors.sanitize_polling_error)
+setup_middlewares(dp)
 
 __all__ = ["dp"]

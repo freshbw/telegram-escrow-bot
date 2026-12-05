@@ -1,47 +1,54 @@
 from html import escape
 
-from aiogram.dispatcher import FSMContext
-from aiogram.types import CallbackQuery, Message
-from aiogram.utils.parts import MAX_MESSAGE_LENGTH, safe_split_text
+from aiogram import F, Router
+from aiogram.fsm.context import FSMContext
+from aiogram.types import Message
+from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from tgbot.data.loader import bot, dp, transactions
+from tgbot.data.loader import bot, transactions
+from tgbot.handlers.callbacks import MessageCallback
 from tgbot.keyboards.admin import confrim_judge, confrim_judge_no_refill_kb
 from tgbot.keyboards.deals import back_to_deal, cancel_ruling_button
 from tgbot.services.deal_transactions import DISPUTE_PAYOUT_DELAY_MINUTES, DealError
 from tgbot.states.user_states import Admin
 from tgbot.utils.utils_functions import get_admins, send_admins
 
+router = Router(name=__name__)
 
-@dp.callback_query_handler(text_startswith="deal_judge:", state="*")
-async def deal_judge(call: CallbackQuery, state: FSMContext):
+
+@router.callback_query(F.data.startswith("deal_judge:"))
+async def deal_judge(call: MessageCallback, state: FSMContext):
     deal_id = call.data.split(":", 1)[1]
     try:
         await transactions.review_dispute(deal_id, call.from_user.id, get_admins())
     except DealError as error:
         return await call.answer(str(error), show_alert=True)
-    await state.finish()
+    await state.clear()
     await call.message.delete()
     await call.message.answer(
         f"Enter your decision for deal #<code>{deal_id}</code>:",
         reply_markup=await back_to_deal(deal_id),
     )
-    await Admin.here_judge.set()
+    await state.set_state(Admin.here_judge)
     await state.update_data(judge_deal_id=deal_id)
 
 
-@dp.message_handler(state=Admin.here_judge)
+@router.message(Admin.here_judge, F.text)
 async def here_judge(message: Message, state: FSMContext):
+    user = message.from_user
+    if user is None:
+        return
     deal_id = (await state.get_data()).get("judge_deal_id")
     if deal_id is None:
         return await message.answer("Open the dispute again to record a decision.")
     try:
-        paid = await transactions.review_dispute(deal_id, message.from_user.id, get_admins())
+        paid = await transactions.review_dispute(deal_id, user.id, get_admins())
     except DealError as error:
-        await state.finish()
+        await state.clear()
         return await message.answer(str(error))
     if not message.text:
         return await message.answer("Enter a decision as a text message.")
-    await state.finish()
+    await state.clear()
     await state.update_data(judge=message.text, judge_deal_id=deal_id)
     await message.delete()
     if paid:
@@ -55,8 +62,8 @@ async def here_judge(message: Message, state: FSMContext):
         )
 
 
-@dp.callback_query_handler(text_startswith="confirm_judge:", state="*")
-async def confirm_judge(call: CallbackQuery, state: FSMContext):
+@router.callback_query(F.data.startswith("confirm_judge:"))
+async def confirm_judge(call: MessageCallback, state: FSMContext):
     try:
         _, deal_id, winner = call.data.split(":")
     except ValueError:
@@ -75,14 +82,14 @@ async def confirm_judge(call: CallbackQuery, state: FSMContext):
         )
     except DealError as error:
         return await call.answer(str(error), show_alert=True)
-    await state.finish()
+    await state.clear()
     await call.answer("Dispute resolved.")
-    keyboard = await back_to_deal(deal_id)
-    keyboard.add(cancel_ruling_button(deal_id, deal["payout_due_at"]))
+    keyboard = InlineKeyboardBuilder.from_markup(await back_to_deal(deal_id))
+    keyboard.row(cancel_ruling_button(deal_id, deal["payout_due_at"]))
     await call.message.edit_text(
         "Dispute resolved. "
         f"You can cancel this decision within {DISPUTE_PAYOUT_DELAY_MINUTES} minutes.",
-        reply_markup=keyboard,
+        reply_markup=keyboard.as_markup(),
     )
     for recipient in (deal["seller_id"], deal["client_id"]):
         await bot.send_message(
@@ -95,8 +102,8 @@ async def confirm_judge(call: CallbackQuery, state: FSMContext):
         )
 
 
-@dp.callback_query_handler(text_startswith="cancel_ruling:", state="*")
-async def cancel_ruling(call: CallbackQuery):
+@router.callback_query(F.data.startswith("cancel_ruling:"))
+async def cancel_ruling(call: MessageCallback):
     try:
         _, deal_id, deadline = call.data.split(":")
         deadline_id = int(deadline)
@@ -120,10 +127,10 @@ async def cancel_ruling(call: CallbackQuery):
             await bot.send_message(recipient, text, reply_markup=keyboard)
 
 
-@dp.callback_query_handler(text_startswith="admin_judge:", state="*")
-@dp.callback_query_handler(text_startswith="judge:", state="*")
-async def open_dispute(call: CallbackQuery, state: FSMContext):
-    await state.finish()
+@router.callback_query(F.data.startswith("admin_judge:"))
+@router.callback_query(F.data.startswith("judge:"))
+async def open_dispute(call: MessageCallback, state: FSMContext):
+    await state.clear()
     action, deal_id = call.data.split(":", 1)
     try:
         deal = await transactions.open_dispute(
@@ -148,8 +155,8 @@ async def open_dispute(call: CallbackQuery, state: FSMContext):
     await send_admins(f"Deal #<code>{deal_id}</code> is now in dispute.", channel=True)
 
 
-@dp.callback_query_handler(text_startswith="confrim_judge_no_refill:", state="*")
-async def confrim_judge_no_refill(call: CallbackQuery, state: FSMContext):
+@router.callback_query(F.data.startswith("confrim_judge_no_refill:"))
+async def confrim_judge_no_refill(call: MessageCallback, state: FSMContext):
     try:
         _, deal_id, resolution = call.data.split(":")
     except ValueError:
@@ -168,12 +175,14 @@ async def confrim_judge_no_refill(call: CallbackQuery, state: FSMContext):
         )
     except DealError as error:
         return await call.answer(str(error), show_alert=True)
-    await state.finish()
+    await state.clear()
     await call.answer("Dispute resolved.")
     outcome = "deleted" if resolution == "delete" else "reopened"
     heading = f"An administrator {outcome} deal #<code>{escape(deal_id)}</code>.\nDecision: "
-    first, *rest = safe_split_text(decision.strip(), length=MAX_MESSAGE_LENGTH - len(heading))
-    messages = [heading + escape(first), *(escape(part) for part in rest)]
+    decision = decision.strip()
+    chunk_size = 4096 - len(heading)
+    messages = [escape(decision[i : i + chunk_size]) for i in range(0, len(decision), chunk_size)]
+    messages[0] = heading + messages[0]
     for recipient in (deal["seller_id"], deal["client_id"]):
         if recipient is not None:
             for text in messages:
